@@ -56,4 +56,13 @@
     - 2026-11-20 にユーザーが決定（「入れて」「インストーラーだけに入れる」）。公開済みの 0.2.2 は、ユーザーの指示でファイル名だけ `MiniTone-0.2.2-setup.exe` に付け替えた（中身と SHA-256 は同じ）。0.1.0 はそのまま
     - [x] `app/build-installer.ps1`、`.github/workflows/release.yml`、README、CLAUDE.md を直す（2026-11-20。手元のビルドで `MiniTone-0.2.2-setup.exe` ができることを見た）
     - [ ] 次の版のタグで、GitHub Actions の下書きに、版の入った名前のインストーラが付くことを確かめる
+  - [~] Arm64 の Windows に対応する（spark に入れる） [plan](docs/plans/arm64-support.md)
+    - 2026-12-01 にユーザーが指示。インストーラはアーキテクチャごとに分ける（`MiniTone-<版>-arm64-setup.exe`）
+    - [x] `apo/build.ps1` と `app/build-installer.ps1` に `-Arch` を足し、インストーラのフックの止める条件を分ける
+    - [x] spark で APO（arm64）をビルドしてテストし、arm64 のインストーラをビルドする
+      - 2026-12-01。dsp_test、host_test とも arm64 と x64（エミュレーション）で PASS。Tauri の CLI は ring が clang を要るので、x64 版をエミュレーションで使う（ユーザーが選んだ）
+    - [x] spark にインストールして、音とツマミを確かめる（2026-12-01、ユーザーが「インストーラーもアプリも問題なく動いた」と確認。`MiniTone-0.2.2-arm64-setup.exe`）
+    - [x] README、CLAUDE.md、リリースのワークフローを直す（ワークフローは x64 のランナーで Arm64 もクロスビルドする）
+    - [ ] spark でアンインストールして、元に戻ることを確かめる（ユーザーが実行）
+    - [ ] 次の版のタグで、GitHub Actions の下書きに Arm64 のインストーラが付くことを確かめ、spark で入れる
   - [ ] winget に登録する（Releases が安定してから）

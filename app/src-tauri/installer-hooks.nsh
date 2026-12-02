@@ -38,13 +38,29 @@ Function MiniToneRepairInstallLocation
   Pop $R0
 FunctionEnd
 
-; The APO is an x64 DLL. The audio engine of Windows on Arm cannot load it,
-; so the installer stops there before it changes anything.
+; The APO DLL is built for one architecture, and the audio engine (audiodg.exe)
+; loads only a DLL of its own architecture. Each installer stops on Windows of
+; the other architecture before it changes anything.
+; ARCH is defined by the Tauri NSIS template ("x64" or "arm64"). The template
+; defines it after this file is included, so it is checked inside the macro,
+; which is expanded later.
 !macro NSIS_HOOK_PREINSTALL
-  ${If} ${IsNativeARM64}
-    MessageBox MB_OK|MB_ICONSTOP "MiniTone supports only x64 Windows. It does not work on Windows on Arm."
-    Abort
-  ${EndIf}
+  !ifndef ARCH
+    !error "ARCH is not defined. The Tauri NSIS template is expected to define it."
+  !endif
+  !if "${ARCH}" == "arm64"
+    ${IfNot} ${IsNativeARM64}
+      MessageBox MB_OK|MB_ICONSTOP "This installer is for Windows on Arm.$\r$\nOn x64 Windows, use MiniTone-<version>-setup.exe."
+      Abort
+    ${EndIf}
+  !else if "${ARCH}" == "x64"
+    ${If} ${IsNativeARM64}
+      MessageBox MB_OK|MB_ICONSTOP "This installer is for x64 Windows.$\r$\nOn Windows on Arm, use MiniTone-<version>-arm64-setup.exe."
+      Abort
+    ${EndIf}
+  !else
+    !error "MiniTone is built only for x64 and arm64."
+  !endif
 !macroend
 
 !macro EQ_FIND_POWERSHELL

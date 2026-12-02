@@ -66,10 +66,11 @@
 
 ## 開発環境
 
-- Claude Code は sx360（Windows 11 + WSL2）の WSL で動く。リポジトリは WSL の `~/minitone`。
-- アプリは Windows 側で動くので、動作確認は sx360 の Windows 側で行う。WSL から Windows のコマンドを呼ぶときは `cd /mnt/c` してから `powershell.exe` を使う（詳しくは `~/pc-manager/CLAUDE.md` の「Windows ホストでの操作方法」）。
+- Claude Code は sx360（Windows 11 + WSL2、x64）か spark（Windows 11 on Arm + WSL2、Arm64）の WSL で動く。リポジトリは WSL の `~/minitone`。どちらで動いているかは `hostname`（Windows 側）で確かめる。
+- アプリは Windows 側で動くので、動作確認は、Claude Code が動いている PC の Windows 側で行う。WSL から Windows のコマンドを呼ぶときは `cd /mnt/c` してから `powershell.exe` を使う（詳しくは `~/pc-manager/CLAUDE.md` の「Windows ホストでの操作方法」）。
 - ビルドは Windows 側のツール（`cargo.exe`、`cargo tauri`、MSVC のビルドツール）で行い、WSL から `powershell.exe` 経由で呼ぶ。WSL からのクロスビルドはしない。
 - sx360 の Windows 側に入れてある開発用のツール: Visual Studio の C++ ビルドツール、Windows SDK 10.0.26100（2026-11-19 に winget で入れた）、Rust。ATL は入っていない（APO は ATL を使わずに書いている）。
+- spark の Windows 側: Visual Studio の C++ ビルドツール（ARM64 と x64）、Windows SDK 10.0.26100、Rust（`aarch64-pc-windows-msvc` が既定、`x86_64-pc-windows-msvc` も足した）。Tauri の CLI は x64 版をエミュレーションで使う（Arm64 版は ring が clang を要るため。2026-12-01 にユーザーが選んだ）。
 
 ## ディレクトリ構成
 
@@ -79,14 +80,14 @@
   - `SettingsStore.*` — 設定ファイルを見張り、変わったら読み直して APO に配る。
 - `apo/test/dsp_test.cpp` — フィルタと設定の読み取りの単体テスト。WSL の g++ でもビルドできる。
 - `apo/test/host_test.cpp` — DLL を Windows の音のエンジン無しで読み込み、音のエンジンが行う呼び出しをまねて確かめるテスト。
-- `apo/build.ps1` — DLL とテストをビルドし、テストを走らせる。出力は `apo/build/`（コミットしない）。
+- `apo/build.ps1` — DLL とテストをビルドし、テストを走らせる。出力は `apo/build/`（Arm64 は `apo/build/arm64/`。コミットしない）。
 - `apo/scripts/install-apo.ps1`、`uninstall-apo.ps1` — APO を Windows に登録して出力デバイスに取り付ける／元に戻す。インストーラと画面のアプリも、これを呼ぶ。
 - `apo/scripts/detach-default-device.ps1` — 開発用。いまの既定の出力デバイスからだけ APO を外す（「あとからつないだデバイス」の状態を作って、画面の知らせを試すため）。
 - `app/src-tauri/` — 画面のアプリ（Tauri 2、Rust）。`settings.rs` が設定ファイルの書式、`devices.rs` がいまの出力デバイスに APO が付いているかの判定と取り付け、`main.rs` がコマンドとタスクトレイ。
 - `app/ui/` — 画面（素の HTML / CSS / JavaScript）。4 つのツマミ（または LED のバー、または曲線のグラフ）、入り切りのボタン、RESET、表示の切り替え。
 - `app/build.ps1` — 画面のアプリのテストとビルド。
 - `app/build-installer.ps1` — 使う人向けのインストーラ（NSIS の `setup.exe`）をビルドする。
-- `app/src-tauri/installer-hooks.nsh` — インストーラのフック。インストールの前に Arm64 の Windows なら止める。インストールの後に `install-apo.ps1 -AllDevices`、アンインストールの前に `uninstall-apo.ps1` を呼ぶ。
+- `app/src-tauri/installer-hooks.nsh` — インストーラのフック。インストールの前に、インストーラと違うアーキテクチャの Windows なら止める。インストールの後に `install-apo.ps1 -AllDevices`、アンインストールの前に `uninstall-apo.ps1` を呼ぶ。
 - `app/third-party-notices.ps1` — 同梱しているクレートの権利の表記を `app/src-tauri/gen/THIRD-PARTY-NOTICES.txt` に集める。`app/build.ps1` と `app/build-installer.ps1` が呼ぶ。インストーラに同梱する。
 - `docs/images/` — README に載せる画面の絵（ツマミ、バー、曲線の 3 枚）。画面のファイルを見せかけの値でヘッドレスの Edge に描かせ（125%）、実物のウィンドウの枠に貼って作った（2026-11-20）。
 
@@ -97,11 +98,11 @@
 - 登録と解除のスクリプト（`apo/scripts/*.ps1`）が表示する文は英語（インストーラのログに出て、使う人が読むため）。コメントは日本語のまま。
 - **インストーラは署名しない**（2026-11-20 にユーザーが決定）。SmartScreen の警告が出ることは README に書いてある。
 - **Windows の起動で自動的に常駐させない**（2026-11-20 にユーザーが決定）。APO は設定ファイルを読むので、アプリが動いていなくても音には効く。
-- 対応するのは x64 の Windows 11。Arm64 はインストーラが止める。Windows 10 は止めないが、確かめていない。
+- 対応するのは x64 と Arm64 の Windows 11（Arm64 は 2026-12-01 に足し、spark で確かめた）。インストーラはアーキテクチャごとに別（`MiniTone-<版>-setup.exe` が x64、`MiniTone-<版>-arm64-setup.exe` が Arm64。ユーザーが選んだ）。音のエンジンは自分と同じアーキテクチャの APO しか読み込まないので、どちらのインストーラも、違うアーキテクチャの Windows では最初に止まる。Windows 10 は止めないが、確かめていない。経緯は `docs/plans/arm64-support.md`。
 - 画面のアプリは `VCRUNTIME140.dll` に依存しない（Tauri が `static_vcruntime` で静的にリンクする。2026-11-20 に実行ファイルの依存を見て確認）。Visual C++ の再頒布パッケージは要らない。
-- インストーラのファイル名にはバージョンを入れる（`MiniTone-0.2.3-setup.exe` の形。2026-11-20 にユーザーが決定。0.1.0 は `MiniTone-setup.exe`。公開済みの 0.2.2 は、同じ中身のままファイル名だけ `MiniTone-0.2.2-setup.exe` に付け替えた）。どの版かが名前で分かるようにするため。アプリ本体の `MiniTone.exe` には入れない。
+- インストーラのファイル名にはバージョンを入れる（`MiniTone-0.2.3-setup.exe`、Arm64 は `MiniTone-0.2.3-arm64-setup.exe` の形。2026-11-20 にユーザーが決定。0.1.0 は `MiniTone-setup.exe`。公開済みの 0.2.2 は、同じ中身のままファイル名だけ `MiniTone-0.2.2-setup.exe` に付け替えた）。どの版かが名前で分かるようにするため。アプリ本体の `MiniTone.exe` には入れない。
 - バージョンは `app/src-tauri/tauri.conf.json` と `app/src-tauri/Cargo.toml` の 2 か所。`Cargo.lock` の `minitone` の行も手で合わせる（ビルドは `--locked` なので、合っていないと止まる）。
-- リリースは、タグ `vX.Y.Z` を push すると GitHub Actions がテストとビルドをして、Releases に下書きを作る。下書きのインストーラを落として確かめてから、公開する（手順は `docs/plans/archive/github-actions.md` の「結果」）。いま公開している版は 0.2.2（2026-11-20）。
+- リリースは、タグ `vX.Y.Z` を push すると GitHub Actions がテストとビルドをして、Releases に下書きを作る。x64 のランナーで、Arm64 のインストーラもクロスビルドする（Arm64 のテストは走らない）。下書きのインストーラを落として確かめてから、公開する（手順は `docs/plans/archive/github-actions.md` の「結果」）。いま公開している版は 0.2.2（2026-11-20）。
 - 残りの項目と進み具合は `docs/plans/distribution.md`。
 
 ## 設定ファイル
@@ -133,6 +134,7 @@ cd /mnt/c && powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath 
 ```
 
 - APO: ビルドのあとにテスト（`dsp_test.exe`、`host_test.exe`）が走る。どちらも最後に `PASS (0 failures)` が出れば成功。
+- `apo/build.ps1` と `app/build-installer.ps1` は、ビルドする PC と同じアーキテクチャのものを作る。`-Arch x64` / `-Arch arm64` で選べる。x64 の PC で Arm64 をビルドすると、テストは走らない（Arm64 の PC では x64 のテストもエミュレーションで走る）。
 - 画面のアプリは `app/build.ps1` を同じ形で呼ぶ。`cargo test` のあとにリリース版をビルドし、ユーザーの「ダウンロード」フォルダに `MiniTone.exe` を置く。ビルドの出力（`target`）は `%LOCALAPPDATA%\akiraak-minitone-dev` に置く（WSL のフォルダに置くと遅い）。
 - インストーラは `app/build-installer.ps1` でビルドする（先に `apo/build.ps1`）。Tauri の CLI（バージョン 2）は、全体には入れず `%LOCALAPPDATA%\akiraak-minitone-dev\tools` に入れてある（全体に入っているのはバージョン 1 で、ほかのプロジェクト用）。できたものは、ユーザーの「ダウンロード」フォルダの `MiniTone-<バージョン>-setup.exe`。
 - **ユーザーに実行してもらうファイル（インストーラ、試すための `MiniTone.exe`）は「ダウンロード」フォルダに作る**（2026-11-20、ユーザーの指示）。ビルドの途中のファイル、ツール、開発用の登録のスクリプトは `%LOCALAPPDATA%\akiraak-minitone-dev` のまま。

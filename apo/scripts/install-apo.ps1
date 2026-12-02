@@ -196,7 +196,9 @@ if (-not $DryRun -and -not (Test-Admin)) {
 if (-not $DllPath) {
     # スクリプトと同じフォルダに DLL があればそれを、無ければビルドの出力を使う。
     $DllPath = Join-Path $PSScriptRoot 'minitone_apo.dll'
-    if (-not (Test-Path $DllPath)) { $DllPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\minitone_apo.dll' }
+    # ビルドの出力は、アーキテクチャで場所が違う（x64 は build、arm64 は build\arm64）。
+    $buildOut = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'build\arm64' } else { 'build' }
+    if (-not (Test-Path $DllPath)) { $DllPath = Join-Path (Split-Path -Parent $PSScriptRoot) "$buildOut\minitone_apo.dll" }
 }
 if (-not (Test-Path $DllPath)) { throw "DLL not found: $DllPath (build it with build.ps1 first)" }
 

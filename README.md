@@ -12,7 +12,7 @@ MiniTone installs its own Audio Processing Object (APO) into the Windows audio e
 
 ## Status
 
-Work in progress. It has only been run on the author's PC (Windows 11 25H2, x64).
+Work in progress. It has only been run on the author's PCs (Windows 11 25H2 on x64, and Windows 11 on Arm).
 
 - What it does: Bass, Mid and Treble by ±20 dB, Volume from 0 to 150%. One button returns to the original sound. It stays in the system tray.
 - The installer is on the [Releases](https://github.com/akiraak/minitone/releases) page.
@@ -66,12 +66,15 @@ If the file is missing or broken, audio passes through unchanged.
 
 ## Requirements
 
-- Windows 11 (x64). Windows on Arm is not supported, and the installer refuses to run there. Windows 10 has not been tested.
+- Windows 11 on x64, or Windows 11 on Arm (Arm64). Each has its own installer. Windows 10 has not been tested.
 - WebView2 runtime (included in Windows 11)
 
 ## Install
 
-Download the installer (`MiniTone-<version>-setup.exe`) from the [latest release](https://github.com/akiraak/minitone/releases/latest) and run it. Each release lists the SHA-256 of the installer.
+Download the installer from the [latest release](https://github.com/akiraak/minitone/releases/latest) and run it. Each release lists the SHA-256 of the installers.
+
+- x64 Windows: `MiniTone-<version>-setup.exe`
+- Windows on Arm: `MiniTone-<version>-arm64-setup.exe` (from version 0.2.3). An installer refuses to run on Windows of the other architecture, because the audio engine loads only an APO built for its own architecture.
 
 - Windows asks for administrator approval (UAC).
 - The installer is not signed, so Windows SmartScreen shows a warning. Choose "More info" → "Run anyway".
@@ -111,9 +114,10 @@ powershell -ExecutionPolicy Bypass -File app\build-installer.ps1
 ```
 
 - `apo\build.ps1` builds the DLL and runs the tests.
+- Both scripts build for the architecture of the PC you run them on. Add `-Arch x64` or `-Arch arm64` to choose. An x64 PC can build for Arm64 (it needs the ARM64 C++ build tools and `rustup target add aarch64-pc-windows-msvc`), but it cannot run the Arm64 tests.
 - `app\build-installer.ps1` builds the app and creates an installer that bundles the DLL and the registration scripts.
   - It needs the Tauri CLI (version 2). The top of the script explains how to install it.
-- The installer is written to your Downloads folder as `MiniTone-<version>-setup.exe`.
+- The installer is written to your Downloads folder as `MiniTone-<version>-setup.exe` (x64) or `MiniTone-<version>-arm64-setup.exe` (Arm64).
 - To build and try only the app, use `app\build.ps1`. It writes `MiniTone.exe` to your Downloads folder.
 - Intermediate build files and the development copies of the registration scripts go to `%LOCALAPPDATA%\akiraak-minitone-dev`.
 
@@ -143,7 +147,7 @@ powershell -ExecutionPolicy Bypass -File .\uninstall-apo.ps1
 
 ## Not verified
 
-- Any PC other than the author's. (Install, install over an existing version, and uninstall restoring the previous state were verified on the author's PC.)
+- Any PC other than the author's. (Install, install over an existing version, and uninstall restoring the previous state were verified on the author's x64 PC. On Windows on Arm, only a fresh install was verified.)
 
 ## Troubleshooting
 

@@ -35,6 +35,7 @@ jobs:
         run: |
           rustup update stable --no-self-update
           rustup default stable
+          rustup target add aarch64-pc-windows-msvc
           rustc --version
 
       # Tauri の CLI は、ビルドのスクリプトが決めた場所（%LOCALAPPDATA%\akiraak-minitone-dev\tools）に入れる。
@@ -61,7 +62,7 @@ jobs:
           restore-keys: rust-${{ runner.os }}-
 
       - name: Build and test the APO
-        run: .\apo\build.ps1
+        run: .\apo\build.ps1 -Arch x64
 
       # スクリプトは、できたものをユーザーの「ダウンロード」フォルダに置く。無ければ作っておく。
       - name: Build and test the app
@@ -70,28 +71,41 @@ jobs:
           .\app\build.ps1
 
       - name: Build the installer
-        run: .\app\build-installer.ps1
+        run: .\app\build-installer.ps1 -Arch x64
 
-      - name: Collect the installer
+      # Windows on Arm 用。x64 のランナーでクロスビルドする（Arm64 のテストは、ここでは動かせないので走らない）。
+      - name: Build the APO for Arm64
+        run: .\apo\build.ps1 -Arch arm64
+
+      - name: Build the installer for Arm64
+        run: .\app\build-installer.ps1 -Arch arm64
+
+      - name: Collect the installers
         id: installer
         run: |
-          $setup = Get-ChildItem "$env:LOCALAPPDATA\akiraak-minitone-dev\target\release\bundle\nsis" -Filter '*-setup.exe' |
-              Sort-Object LastWriteTime | Select-Object -Last 1
-          if (-not $setup) { throw 'The installer was not built.' }
-          # ファイル名にバージョンを入れる（MiniTone-0.2.3-setup.exe）。
+          # ファイル名にバージョンを入れる（MiniTone-0.2.3-setup.exe、MiniTone-0.2.3-arm64-setup.exe）。
           $version = (Get-Content app\src-tauri\tauri.conf.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
-          $name = "MiniTone-$version-setup.exe"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item $setup.FullName "dist\$name" -Force
-          $hash = (Get-FileHash "dist\$name" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name"
-          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
-          "name=$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          $notes = @()
+          foreach ($build in @(@{ triple = 'x86_64-pc-windows-msvc'; suffix = '' }, @{ triple = 'aarch64-pc-windows-msvc'; suffix = '-arm64' })) {
+              $setup = Get-ChildItem "$env:LOCALAPPDATA\akiraak-minitone-dev\target\$($build.triple)\release\bundle\nsis" -Filter '*-setup.exe' |
+                  Sort-Object LastWriteTime | Select-Object -Last 1
+              if (-not $setup) { throw "The installer was not built ($($build.triple))." }
+              $name = "MiniTone-$version$($build.suffix)-setup.exe"
+              Copy-Item $setup.FullName "dist\$name" -Force
+              $hash = (Get-FileHash "dist\$name" -Algorithm SHA256).Hash.ToLower()
+              "$hash  $name"
+              $notes += "SHA-256 of ``$name``: ``$hash``"
+          }
+          # リリースの説明に載せる。複数行なので、区切りの書き方で渡す。
+          "notes<<EOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          $notes | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          "EOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
 
       - uses: actions/upload-artifact@v4
         with:
           name: MiniTone-setup
-          path: dist/${{ steps.installer.outputs.name }}
+          path: dist/*-setup.exe
           if-no-files-found: error
 
       # 下書きで作る。インストーラを落として確かめてから、Releases の画面で公開する。
@@ -99,9 +113,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA256: ${{ steps.installer.outputs.sha256 }}
-          NAME: ${{ steps.installer.outputs.name }}
+          SHA256_NOTES: ${{ steps.installer.outputs.notes }}
         run: |
-          $notes = "SHA-256 of ``$env:NAME``: ``$env:SHA256```n`nBuilt by GitHub Actions from this tag."
-          gh release create $env:GITHUB_REF_NAME "dist\$env:NAME" --draft --title "MiniTone $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes $notes --generate-notes
+          $notes = "$env:SHA256_NOTES`n`nBuilt by GitHub Actions from this tag."
+          $files = @(Get-ChildItem dist -Filter '*-setup.exe' | ForEach-Object { $_.FullName })
+          gh release create $env:GITHUB_REF_NAME @files --draft --title "MiniTone $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes $notes --generate-notes
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed (exit=$LASTEXITCODE)." }
