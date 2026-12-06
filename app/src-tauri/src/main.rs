@@ -136,6 +136,11 @@ fn toggle_enabled(app: &AppHandle) {
 
 fn main() {
     tauri::Builder::default()
+        // 重複起動を防ぐ。2 つ目のプロセスはすぐ終わり、動いている方のウィンドウを前に出す。
+        // 2 つ目がトレイのアイコンなどを作る前に終わるよう、最初に登録する。
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", "Turn on / off", true, None::<&str>)?;
