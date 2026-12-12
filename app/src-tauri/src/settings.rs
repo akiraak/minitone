@@ -8,6 +8,8 @@
 //! lowshelf=150,6.0,0.707
 //! band=2000,2.0,0.7
 //! highshelf=5000,-3.0,0.707
+//! width=0.67
+//! reverb=0.25
 //! ```
 
 use serde::{Deserialize, Serialize};
@@ -30,6 +32,10 @@ pub const MAX_TONE_DB: f64 = 20.0;
 pub const STATIC_HEADROOM_CAP_DB: f64 = 0.0;
 /// Volume の上限（%）。100 が元の音量。
 pub const MAX_VOLUME_PERCENT: f64 = 150.0;
+/// 広がり（WIDTH）の段ごとの強さ（APO に渡す 0〜1）。段 0 は、かかっていない。画面では OFF、1〜3。
+pub const WIDTH_LEVELS: [f64; 4] = [0.0, 0.33, 0.67, 1.0];
+/// リバーブ（REVERB）の段ごとの強さ（APO に渡す 0〜1）。段 0 は、かかっていない。画面では OFF、1〜2。
+pub const REVERB_LEVELS: [f64; 3] = [0.0, 0.25, 0.5];
 
 /// 画面が持つ設定。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -45,6 +51,12 @@ pub struct EqState {
     pub bass: f64,
     /// 音量（%）。100 が元の音量。
     pub volume: f64,
+    /// ステレオの広がりの段（0 = かかっていない、1〜4）。前の版の画面が渡す状態には無いので、無ければ 0。
+    #[serde(default)]
+    pub width: f64,
+    /// リバーブの段（0 = かかっていない、1〜2）。
+    #[serde(default)]
+    pub reverb: f64,
 }
 
 fn clamp_tone(value: f64) -> f64 {
@@ -64,6 +76,31 @@ fn clamp_volume(value: f64) -> f64 {
     }
 }
 
+/// 段の番号を、ある段に収める。
+fn clamp_level(value: f64, levels: &[f64]) -> f64 {
+    if value.is_finite() {
+        value.round().clamp(0.0, (levels.len() - 1) as f64)
+    } else {
+        0.0
+    }
+}
+
+/// 段の番号から、APO に渡す強さ。
+fn level_strength(level: f64, levels: &[f64]) -> f64 {
+    levels[clamp_level(level, levels) as usize]
+}
+
+/// 設定ファイルの強さから、いちばん近い段の番号。
+fn nearest_level(strength: f64, levels: &[f64]) -> f64 {
+    let mut best = 0;
+    for (index, value) in levels.iter().enumerate() {
+        if (strength - value).abs() < (strength - levels[best]).abs() {
+            best = index;
+        }
+    }
+    best as f64
+}
+
 impl EqState {
     /// ツマミが全部まんなか（音を変えない位置）で、切ってある状態。
     pub fn flat() -> Self {
@@ -73,6 +110,8 @@ impl EqState {
             mid: 0.0,
             bass: 0.0,
             volume: 100.0,
+            width: 0.0,
+            reverb: 0.0,
         }
     }
 
@@ -84,6 +123,8 @@ impl EqState {
             mid: clamp_tone(self.mid),
             bass: clamp_tone(self.bass),
             volume: clamp_volume(self.volume),
+            width: clamp_level(self.width, &WIDTH_LEVELS),
+            reverb: clamp_level(self.reverb, &REVERB_LEVELS),
         }
     }
 
@@ -110,7 +151,7 @@ impl EqState {
     pub fn to_file_text(&self) -> String {
         let state = self.sanitized();
         format!(
-            "enabled={}\nvolume={:.3}\npreamp={:.1}\nlimit=1\nlowshelf={},{:.1},{}\nband={},{:.1},{}\nhighshelf={},{:.1},{}\n",
+            "enabled={}\nvolume={:.3}\npreamp={:.1}\nlimit=1\nlowshelf={},{:.1},{}\nband={},{:.1},{}\nhighshelf={},{:.1},{}\nwidth={:.2}\nreverb={:.2}\n",
             if state.enabled { 1 } else { 0 },
             state.volume / 100.0,
             state.headroom_db(),
@@ -123,6 +164,8 @@ impl EqState {
             TREBLE_HZ,
             state.treble,
             SHELF_Q,
+            level_strength(state.width, &WIDTH_LEVELS),
+            level_strength(state.reverb, &REVERB_LEVELS),
         )
     }
 
@@ -149,6 +192,20 @@ impl EqState {
                 "volume" => {
                     if let Ok(number) = value.trim().parse::<f64>() {
                         state.volume = clamp_volume(number * 100.0);
+                    }
+                }
+                "width" | "reverb" => {
+                    let Ok(number) = value.trim().parse::<f64>() else {
+                        continue;
+                    };
+                    if !number.is_finite() {
+                        continue;
+                    }
+                    // ファイルには強さ（0〜1）が書いてある。いちばん近い段にする。
+                    if key == "width" {
+                        state.width = nearest_level(number, &WIDTH_LEVELS);
+                    } else {
+                        state.reverb = nearest_level(number, &REVERB_LEVELS);
                     }
                 }
                 "lowshelf" | "highshelf" | "band" => {
@@ -197,16 +254,18 @@ mod tests {
             mid: 2.0,
             bass: 6.0,
             volume: 125.0,
+            width: 2.0,
+            reverb: 1.0,
         };
         assert_eq!(
             state.to_file_text(),
-            "enabled=1\nvolume=1.250\npreamp=0.0\nlimit=1\nlowshelf=150,6.0,0.707\nband=2000,2.0,0.7\nhighshelf=5000,-3.0,0.707\n"
+            "enabled=1\nvolume=1.250\npreamp=0.0\nlimit=1\nlowshelf=150,6.0,0.707\nband=2000,2.0,0.7\nhighshelf=5000,-3.0,0.707\nwidth=0.67\nreverb=0.25\n"
         );
     }
 
     #[test]
     fn static_headroom_never_exceeds_its_cap() {
-        let state = |treble: f64, bass: f64| EqState { enabled: true, treble, mid: 0.0, bass, volume: 100.0 };
+        let state = |treble: f64, bass: f64| EqState { enabled: true, treble, mid: 0.0, bass, volume: 100.0, ..EqState::flat() };
         // 上げていなければ下げない。
         assert_eq!(state(0.0, 0.0).headroom_db(), 0.0);
         assert_eq!(state(-8.0, -20.0).headroom_db(), 0.0);
@@ -225,9 +284,9 @@ mod tests {
     #[test]
     fn round_trips() {
         for state in [
-            EqState { enabled: true, treble: 20.0, mid: -7.5, bass: -20.0, volume: 150.0 },
-            EqState { enabled: false, treble: -0.5, mid: 20.0, bass: 2.5, volume: 0.0 },
-            EqState { enabled: true, treble: 0.0, mid: 0.0, bass: 0.0, volume: 33.0 },
+            EqState { enabled: true, treble: 20.0, mid: -7.5, bass: -20.0, volume: 150.0, width: 3.0, reverb: 2.0 },
+            EqState { enabled: false, treble: -0.5, mid: 20.0, bass: 2.5, volume: 0.0, width: 1.0, reverb: 0.0 },
+            EqState { enabled: true, treble: 0.0, mid: 0.0, bass: 0.0, volume: 33.0, ..EqState::flat() },
         ] {
             assert_eq!(EqState::from_file_text(&state.to_file_text()), state);
         }
@@ -241,11 +300,14 @@ mod tests {
             mid: -99.0,
             bass: f64::NAN,
             volume: 400.0,
+            width: 250.0,
+            reverb: f64::NAN,
         }
         .sanitized();
         assert_eq!((state.treble, state.mid, state.bass, state.volume), (20.0, -20.0, 0.0, 150.0));
+        assert_eq!((state.width, state.reverb), (3.0, 0.0));
 
-        let state = EqState { enabled: true, treble: -99.0, mid: 0.04, bass: 3.14159, volume: -5.0 }.sanitized();
+        let state = EqState { enabled: true, treble: -99.0, mid: 0.04, bass: 3.14159, volume: -5.0, ..EqState::flat() }.sanitized();
         assert_eq!((state.treble, state.mid, state.bass, state.volume), (-20.0, 0.0, 3.1, 0.0));
     }
 
@@ -263,6 +325,12 @@ mod tests {
         assert_eq!(state.treble, 0.0);
         // 前の版のファイル（band の行が無い）は、Mid を 0 として読む。
         assert_eq!(EqState::from_file_text("enabled=1\nlowshelf=150,6.0,0.707\nhighshelf=5000,-3.0,0.707\n").mid, 0.0);
+        // エフェクトの行。前の版のファイルには無いので、無ければ 0。強さは、いちばん近い段にする。
+        // 0.3.0 と 0.3.1 が書いた crossfeed の行は、捨てる。
+        let state = EqState::from_file_text("enabled=1\nwidth = 0.4\ncrossfeed=0.7\nreverb=abc\n");
+        assert_eq!((state.width, state.reverb), (1.0, 0.0));
+        let state = EqState::from_file_text("width=7\nreverb=0.45\n");
+        assert_eq!((state.width, state.reverb), (3.0, 2.0));
     }
 
     #[test]

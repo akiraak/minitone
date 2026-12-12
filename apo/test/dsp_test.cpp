@@ -3,6 +3,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "../src/Dsp.h"
 
+#include <initializer_list>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -443,8 +444,185 @@ static void TestLimitBoost()
     }
 }
 
+// 左だけに正弦波を入れ（右は無音）、落ち着いたあとの左右の出力の大きさを、入力との比で返す。
+// mono が true なら、左右に同じ音を入れる。
+static void MeasureStereo(const eq::Settings& settings, double frequencyHz, bool mono, double* left, double* right)
+{
+    const double sampleRate = 48000.0;
+    eq::Processor processor;
+    processor.Configure(settings, sampleRate, 2);
+    static float input[480 * 2];
+    static float output[480 * 2];
+    double sumIn = 0.0, sumLeft = 0.0, sumRight = 0.0;
+    for (unsigned start = 0; start < 48000; start += 480)
+    {
+        for (unsigned i = 0; i < 480; ++i)
+        {
+            float value = static_cast<float>(0.1 * sin(2.0 * kPi * frequencyHz * (start + i) / sampleRate));
+            input[i * 2] = value;
+            input[i * 2 + 1] = mono ? value : 0.0f;
+        }
+        processor.Process(input, output, 480);
+        if (start >= 24000)
+        {
+            for (unsigned i = 0; i < 480; ++i)
+            {
+                sumIn += static_cast<double>(input[i * 2]) * input[i * 2];
+                sumLeft += static_cast<double>(output[i * 2]) * output[i * 2];
+                sumRight += static_cast<double>(output[i * 2 + 1]) * output[i * 2 + 1];
+            }
+        }
+    }
+    *left = sqrt(sumLeft / sumIn);
+    *right = sqrt(sumRight / sumIn);
+}
+
+static eq::Settings EffectSettings(double width, double reverb)
+{
+    eq::Settings settings = eq::BypassSettings();
+    settings.enabled = true;
+    settings.width = width;
+    settings.reverb = reverb;
+    return settings;
+}
+
+static void TestEffects()
+{
+    // 設定の読み取り。
+    {
+        eq::Settings settings = Parse("enabled=1\nwidth=0.4\nreverb = 1\n");
+        CHECK(settings.width == 0.4 && settings.reverb == 1.0, "effects: the lines are read (%.2f %.2f)", settings.width,
+              settings.reverb);
+        settings = Parse("enabled=1\nwidth=1.5\nreverb=abc\n");
+        CHECK(settings.width == 0.0 && settings.reverb == 0.0, "effects: out-of-range lines are dropped");
+        settings = Parse("enabled=1\nlowshelf=150,6.0,0.707\ncrossfeed=0.5\n");
+        CHECK(settings.width == 0.0 && settings.reverb == 0.0 && settings.bandCount == 1,
+              "effects: a file without the lines, or with a line of a removed effect, means no effects");
+    }
+
+    // 全部 0 なら素通し。切ってあるとき、2 チャンネルでないときも素通し。
+    {
+        eq::Processor processor;
+        processor.Configure(EffectSettings(0.0, 0.0), 48000.0, 2);
+        CHECK(processor.IsBypassed(), "effects: all zero is a bypass");
+        processor.Configure(EffectSettings(0.5, 0.0), 48000.0, 2);
+        CHECK(!processor.IsBypassed(), "effects: width alone turns the processing on");
+        eq::Settings off = EffectSettings(1.0, 1.0);
+        off.enabled = false;
+        processor.Configure(off, 48000.0, 2);
+        CHECK(processor.IsBypassed(), "effects: disabled is a bypass");
+        processor.Configure(EffectSettings(1.0, 1.0), 48000.0, 6);
+        CHECK(processor.IsBypassed(), "effects: 6 channels are left alone");
+        processor.Configure(EffectSettings(1.0, 1.0), 48000.0, 1);
+        CHECK(processor.IsBypassed(), "effects: 1 channel is left alone");
+    }
+
+    double left = 0.0, right = 0.0;
+
+    // 広がり: 左右の差が 3 倍、和が 0.7 倍。左だけの音（和 0.5、差 0.5）は、左が 0.35 + 1.5、右に逆向きの 1.5 - 0.35。
+    MeasureStereo(EffectSettings(1.0, 0.0), 1000.0, false, &left, &right);
+    CHECK(fabs(left - 1.85) < 0.01 && fabs(right - 1.15) < 0.01, "width: a left-only tone spreads (%.3f, %.3f)", left, right);
+    MeasureStereo(EffectSettings(0.5, 0.0), 1000.0, false, &left, &right);
+    CHECK(fabs(left - 1.425) < 0.01 && fabs(right - 0.575) < 0.01, "width: half strength (%.3f, %.3f)", left, right);
+    // 左右が同じ音は、0.7 倍になる（まんなかの音を少し下げて、左右の音を目立たせる）。
+    MeasureStereo(EffectSettings(1.0, 0.0), 1000.0, true, &left, &right);
+    CHECK(fabs(left - 0.7) < 1e-3 && fabs(right - 0.7) < 1e-3, "width: a centered tone drops to 0.7 (%.4f, %.4f)", left, right);
+
+    // リバーブ: 短い音のあとに響きが残り、やがて消える。値は有限のまま。
+    for (double sampleRate : {44100.0, 48000.0, 192000.0, 384000.0})
+    {
+        eq::Processor processor;
+        processor.Configure(EffectSettings(0.0, 0.5), sampleRate, 2);
+        static float buffer[480 * 2];
+        double early = 0.0, late = 0.0;
+        bool finite = true;
+        const unsigned blocks = static_cast<unsigned>(sampleRate * 8.0) / 480;
+        for (unsigned block = 0; block < blocks; ++block)
+        {
+            for (unsigned i = 0; i < 480 * 2; ++i)
+                buffer[i] = (block == 0) ? 0.5f : 0.0f; // 最初の 480 サンプルだけ音がある
+            processor.Process(buffer, buffer, 480);
+            for (unsigned i = 0; i < 480 * 2; ++i)
+            {
+                const double value = buffer[i];
+                finite = finite && value == value && fabs(value) < 10.0;
+                const double seconds = block * 480 / sampleRate;
+                if (seconds > 0.2 && seconds < 0.4)
+                    early += value * value;
+                if (seconds > 7.0)
+                    late += value * value;
+            }
+        }
+        CHECK(finite && early > 1e-6 && late < early * 1e-9,
+              "reverb: a tail follows and dies out at %.0f Hz (early %.2e, late %.2e)", sampleRate, early, late);
+    }
+
+    // 強さを 0 に戻したあとに、もう一度かけても、前の響きが出てこない。
+    {
+        eq::Processor processor;
+        processor.Configure(EffectSettings(0.0, 1.0), 48000.0, 2);
+        static float buffer[480 * 2];
+        for (unsigned block = 0; block < 50; ++block)
+        {
+            for (unsigned i = 0; i < 480 * 2; ++i)
+                buffer[i] = static_cast<float>(0.3 * sin(0.05 * i));
+            processor.Process(buffer, buffer, 480);
+        }
+        // 0 にするとき、電源は入ったままにする（BASS を足して、素通しにならないようにする）。
+        eq::Settings none = Parse("enabled=1\nlowshelf=150,6.0,0.707\n");
+        processor.Configure(none, 48000.0, 2);
+        for (unsigned block = 0; block < 20; ++block)
+        {
+            memset(buffer, 0, sizeof(buffer));
+            processor.Process(buffer, buffer, 480);
+        }
+        eq::Settings again = none;
+        again.reverb = 1.0;
+        processor.Configure(again, 48000.0, 2);
+        double peak = 0.0;
+        for (unsigned block = 0; block < 100; ++block)
+        {
+            memset(buffer, 0, sizeof(buffer));
+            processor.Process(buffer, buffer, 480);
+            for (unsigned i = 0; i < 480 * 2; ++i)
+                peak = fmax(peak, fabs(buffer[i]));
+        }
+        CHECK(peak < 1e-4, "reverb: turning it back on does not replay the old tail (peak %.2e)", peak);
+    }
+
+    // 上限: 入力が上限以下なら、エフェクトを全部いっぱいにかけても、出力は上限以下。
+    {
+        eq::Processor processor;
+        processor.Configure(EffectSettings(1.0, 1.0), 48000.0, 2);
+        static float input[480 * 2];
+        static float output[480 * 2];
+        unsigned seed = 12345;
+        double peak = 0.0;
+        double difference = 0.0;
+        for (unsigned block = 0; block < 400; ++block)
+        {
+            for (unsigned i = 0; i < 480 * 2; ++i)
+            {
+                seed = seed * 1664525u + 1013904223u;
+                // 左右で別々の、上限いっぱいまでの雑音。途中に小さい音の区間を入れる。
+                const double level = (block / 100) % 2 == 0 ? 0.98 : 0.05;
+                input[i] = static_cast<float>(level * (static_cast<double>(seed >> 8) / 8388608.0 - 1.0));
+            }
+            processor.Process(input, output, 480);
+            for (unsigned i = 0; i < 480 * 2; ++i)
+            {
+                peak = fmax(peak, fabs(output[i]));
+                difference = fmax(difference, fabs(output[i] - input[i]));
+            }
+        }
+        CHECK(peak <= eq::kCeiling + 1e-6, "effects: the output stays under the ceiling (peak %.4f)", peak);
+        CHECK(difference > 0.01, "effects: and they are still applied (difference %.3f)", difference);
+    }
+}
+
 int main()
 {
+    TestEffects();
     TestLimitBoost();
     TestParse();
     TestResponse();

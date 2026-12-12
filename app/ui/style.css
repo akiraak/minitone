@@ -138,15 +138,17 @@ body.on #power .mark {
   outline-offset: 2px;
 }
 
+/* ツマミの列。高さは 164 px（ウィンドウの高さ 284 px = 上の帯と空き 40 + ここ 164 + エフェクトの段 68 + 下の空き 12）。 */
 main {
   position: relative;
-  flex: 1;
+  flex: none;
   display: flex;
   align-items: center;
-  min-height: 0;
+  height: 164px;
 }
 
-/* 横の並び（ウィンドウの幅 654 px）:
+/* 縦の並び（ウィンドウの高さ 284 px）: 上の帯 26 px、空き 14 px、ツマミの列 164 px、エフェクトの段 68 px、下の空き 12 px。
+   横の並び（ウィンドウの幅 654 px）:
    電源の区画 78 px、縦線 2 px、そのあと「空き 22 px + ツマミ 116 px」が 4 つ、右の端の空き 22 px。
    表示の切り替えは、ツマミの上の帯（高さ 26 px）の右に置く。 */
 .control {
@@ -199,13 +201,13 @@ main {
 
 /* 電源の列と BASS の列の間の縦線。暗い線と明るい線を 1 px ずつ並べ、パネルに彫った溝に見せる。
    位置は、電源の区画（78 px）のすぐ右。
-   ウィンドウの上の端と下の端から 8 px ずつ空ける（body の上下の余白 40 px と 12 px の中に、はみ出させる）。 */
+   ウィンドウの上の端と下の端から 8 px ずつ空ける（body の上の余白 40 px の中と、下のエフェクトの段へ、はみ出させる）。 */
 main::before {
   content: "";
   position: absolute;
   left: 78px;
   top: -32px;
-  bottom: -4px;
+  bottom: -72px;
   width: 2px;
   background: linear-gradient(90deg, #0d0e10 50%, #44474f 50%);
 }
@@ -290,12 +292,12 @@ body.digital .control:not(.power) {
   display: none;
 }
 
-body:not(.digital) #bars {
+body:not(.digital) .bars {
   display: none;
 }
 
 /* 左右の空きは 22 px（ツマミのときと同じ）。 */
-#bars {
+.bars {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -305,14 +307,14 @@ body:not(.digital) #bars {
   padding: 0 22px;
 }
 
-#bars .row {
+.bars .row {
   display: flex;
   align-items: center;
   gap: 14px;
 }
 
 /* いちばん長い名前（"MID (VOICE)"）が 1 行に入る幅。 */
-#bars .label {
+.bars .label {
   width: 90px;
   text-align: right;
 }
@@ -354,7 +356,7 @@ body:not(.digital) #bars {
   background: var(--tick);
 }
 
-#bars .num {
+.bars .num {
   width: 70px;
   color: var(--accent);
   text-align: right;
@@ -362,12 +364,12 @@ body:not(.digital) #bars {
   white-space: nowrap;
 }
 
-#bars .num b {
+.bars .num b {
   font-size: 15px;
   font-weight: 600;
 }
 
-#bars .num i {
+.bars .num i {
   margin-left: 3px;
   color: var(--muted);
   font-size: 10px;
@@ -380,7 +382,7 @@ body:not(.on) .bar s.lit {
   box-shadow: none;
 }
 
-body:not(.on) #bars .num {
+body:not(.on) .bars .num {
   color: var(--muted);
 }
 
@@ -490,6 +492,118 @@ body:not(.on) .point .dot {
 
 body:not(.on) .point .num {
   fill: var(--muted);
+}
+
+/* ---- エフェクトの段 ---- */
+
+/* ツマミの列の下に 10 px 空けて、横の溝（2 px）。その下の 56 px に、押して選ぶキーを並べる。
+   左の 80 px（電源の列の下）に "EFFECTS"。その右に、WIDTH のキー、REVERB のキー。 */
+#fxrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 58px;
+  margin-top: 10px;
+  padding-top: 2px;
+}
+
+/* 横の溝。電源の列の右の縦線から、右の端の 8 px 手前まで。 */
+#fxrow::before {
+  content: "";
+  position: absolute;
+  left: 80px;
+  right: 8px;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(180deg, #0d0e10 50%, #44474f 50%);
+}
+
+#fxrow .title {
+  flex: none;
+  width: 80px;
+  text-align: center;
+  font-size: 9.5px;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+}
+
+#fxrow .group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: 22px;
+}
+
+#fxrow .group + .group {
+  margin-left: 38px;
+}
+
+.keys {
+  display: flex;
+  gap: 4px;
+}
+
+/* キーの 1 つ。上に LED、下に段の名前（OFF、1、2…）。 */
+.key {
+  position: relative;
+  width: 44px;
+  height: 28px;
+  padding: 6px 0 0;
+  border: 1px solid #44474f;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #303238 0%, #1d1e22 100%);
+  color: var(--muted);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.key::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 12px;
+  height: 3px;
+  margin-left: -6px;
+  border-radius: 1px;
+  background: #0d0e10;
+}
+
+.key:hover {
+  color: var(--text);
+}
+
+.key:active {
+  transform: translateY(1px);
+}
+
+.key:focus-visible {
+  outline: none;
+}
+
+/* いまの段。 */
+.key[aria-checked="true"] {
+  border-color: #7a5233;
+  color: var(--accent);
+}
+
+.key[aria-checked="true"]::before {
+  background: var(--accent);
+  box-shadow: 0 0 5px rgba(255, 138, 61, 0.7);
+}
+
+/* 切ってあるときは、ツマミと同じように色を落とす（キーは押せる）。 */
+body:not(.on) .key[aria-checked="true"] {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+body:not(.on) .key[aria-checked="true"]::before {
+  background: var(--tick);
+  box-shadow: none;
 }
 
 /* 表示の切り替え。ツマミの上の帯の右（VOLUME の列の右の端にそろえる）に、

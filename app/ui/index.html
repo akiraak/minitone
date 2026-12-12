@@ -26,7 +26,7 @@
 
     <main>
       <!-- 電源の丸い押しボタン（直径 52 px）。ON のときは、周りのリングと電源のマークがオレンジに光る。
-           その下に、ツマミを全部まんなかに戻す RESET のボタン。 -->
+           その下に、ツマミを全部まんなかに戻し、エフェクトを全部切る RESET のボタン。 -->
       <div class="control power">
         <button type="button" id="power" aria-pressed="false" aria-label="Power">
           <svg viewBox="-35 -35 70 70" aria-hidden="true">
@@ -41,7 +41,7 @@
         </button>
         <span class="label">POWER</span>
         <span class="value" id="power-label">OFF</span>
-        <button type="button" id="reset" aria-label="Reset all knobs">RESET</button>
+        <button type="button" id="reset" aria-label="Reset all knobs and effects">RESET</button>
       </div>
 
       <div class="control tone">
@@ -119,7 +119,7 @@
       </div>
 
       <!-- デジタルの表示。ツマミの代わりに、LED の並んだ横のバーを 4 行。LED と、まんなかの印は main.js が並べる。 -->
-      <div id="bars">
+      <div id="bars" class="bars">
         <div class="row">
           <span class="label">BASS</span>
           <div class="bar" id="bass-bar" role="slider" tabindex="0" aria-label="Bass"></div>
@@ -142,6 +142,21 @@
         </div>
       </div>
     </main>
+
+    <!-- エフェクトの段。ツマミの列の下に横の溝を入れ、押して選ぶキーを並べる。
+         WIDTH は OFF と 1〜3、REVERB は OFF と 1〜2。押したキーの LED が光る。キーは main.js が並べる。
+         3 つの表示のどれでも、同じ形。 -->
+    <section id="fxrow">
+      <span class="label title">EFFECTS</span>
+      <div class="group">
+        <span class="label" id="width-label">WIDTH</span>
+        <div class="keys" id="width" role="radiogroup" aria-labelledby="width-label"></div>
+      </div>
+      <div class="group">
+        <span class="label" id="reverb-label">REVERB</span>
+        <div class="keys" id="reverb" role="radiogroup" aria-labelledby="reverb-label"></div>
+      </div>
+    </section>
 
     <!-- 表示の切り替え。ツマミの上の右に、左からツマミ、バー、曲線。いまの表示がオレンジに光る。 -->
     <div id="view">

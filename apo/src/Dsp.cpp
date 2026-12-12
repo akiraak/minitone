@@ -23,6 +23,27 @@ const double kGainSmoothingSeconds = 0.010;
 // 抑えた上げ幅が元へ戻る速さ。短いと低音の波形そのものを歪ませ、長いと上げ幅が戻るのが遅い。
 const double kBoostReleaseSeconds = 0.250;
 
+// ---- エフェクト ----
+// 広がりがいちばん強いとき、左右の差を 3 倍（1 + この値）、左右の和を 0.7 倍（1 - この値）にする。
+// 和も下げるのは、差を強めるだけだと出力が上限を超えやすく、音の大きい曲では広がりがほとんど打ち消されるため。
+const double kWidthSideBoost = 2.0;
+const double kWidthMidCut = 0.3;
+// エフェクトを抑えたあと、元へ戻る速さ。上げ幅（250 ms）より短くする。長いと、音の大きい曲では
+// 抑えたままになり、エフェクトがほとんどかからない（試算で、かかる割合が 2 割ほど）。
+const double kEffectReleaseSeconds = 0.020;
+// リバーブ。響きの長さは 1 秒あまり。遅れの長さ（ミリ秒）は、互いに割り切れない値を選ぶ（響きが濁らないように）。
+const double kCombMs[kReverbCombs] = {25.31, 26.94, 28.96, 30.75, 32.24, 33.81, 35.31, 36.66};
+const double kAllpassMs[kReverbAllpasses] = {12.61, 10.00, 7.73, 5.10};
+const double kReverbSpreadMs = 0.52;   // 右は少し長くして、左右の響きを違える
+const double kReverbFeedback = 0.84;   // 櫛形のフィルタが 1 周で残す割合
+const double kReverbDampHz = 8000.0;   // 響きの高い音は、これより上から先に消える
+const double kReverbAllpassGain = 0.5;
+// 強さが 1 のとき、響きの大きさが元の音とほぼ同じになる倍率（白色雑音で測って決めた）。
+const double kReverbWetGain = 0.05;
+// 192 kHz まで、遅れの長さがそのまま入る大きさ。
+const int kMaxCombLength = 8192;
+const int kMaxAllpassLength = 4096;
+
 double DbToLinear(double db)
 {
     return pow(10.0, db / 20.0);
@@ -100,6 +121,16 @@ void ParseLine(const char* begin, const char* end, Settings* settings)
         if (ParseNumber(value, end, &number))
             settings->limitBoost = (number != 0.0);
     }
+    else if (KeyIs(begin, keyEnd, "width") || KeyIs(begin, keyEnd, "reverb"))
+    {
+        double number = 0.0;
+        if (!ParseNumber(value, end, &number) || number < 0.0 || number > 1.0)
+            return;
+        if (KeyIs(begin, keyEnd, "width"))
+            settings->width = number;
+        else
+            settings->reverb = number;
+    }
     else if (KeyIs(begin, keyEnd, "band") || KeyIs(begin, keyEnd, "lowshelf") ||
              KeyIs(begin, keyEnd, "highshelf"))
     {
@@ -138,6 +169,12 @@ void ParseLine(const char* begin, const char* end, Settings* settings)
 
 } // namespace
 
+struct ReverbBuffers
+{
+    float comb[2][kReverbCombs][kMaxCombLength];
+    float allpass[2][kReverbAllpasses][kMaxAllpassLength];
+};
+
 Settings BypassSettings()
 {
     Settings settings = {};
@@ -145,6 +182,8 @@ Settings BypassSettings()
     settings.preampDb = 0.0;
     settings.volume = 1.0;
     settings.limitBoost = false;
+    settings.width = 0.0;
+    settings.reverb = 0.0;
     settings.bandCount = 0;
     return settings;
 }
@@ -236,13 +275,61 @@ Processor::Processor()
       currentGain_(1.0),
       gainStep_(1.0),
       boostAmount_(1.0),
-      boostRelease_(1.0)
+      boostRelease_(1.0),
+      targetWidth_(0.0),
+      currentWidth_(0.0),
+      targetReverb_(0.0),
+      currentReverb_(0.0),
+      effectAmount_(1.0),
+      effectRelease_(1.0),
+      reverb_(static_cast<ReverbBuffers*>(calloc(1, sizeof(ReverbBuffers)))),
+      reverbDamp_(0.0)
 {
+    for (int side = 0; side < 2; ++side)
+    {
+        for (int i = 0; i < kReverbCombs; ++i)
+        {
+            combLength_[side][i] = 1;
+            combIndex_[side][i] = 0;
+            combFilter_[side][i] = 0.0f;
+        }
+        for (int i = 0; i < kReverbAllpasses; ++i)
+        {
+            allpassLength_[side][i] = 1;
+            allpassIndex_[side][i] = 0;
+        }
+    }
     for (int i = 0; i < kMaxBands; ++i)
         limited_[i] = false;
     memset(coefficients_, 0, sizeof(coefficients_));
     memset(z1_, 0, sizeof(z1_));
     memset(z2_, 0, sizeof(z2_));
+}
+
+Processor::~Processor()
+{
+    free(reverb_);
+}
+
+// リバーブが覚えている音を消す（使っている長さの分だけ）。
+void Processor::ClearReverb()
+{
+    if (reverb_ == nullptr)
+        return;
+    for (int side = 0; side < 2; ++side)
+    {
+        for (int i = 0; i < kReverbCombs; ++i)
+        {
+            memset(reverb_->comb[side][i], 0, sizeof(float) * static_cast<size_t>(combLength_[side][i]));
+            combIndex_[side][i] = 0;
+            combFilter_[side][i] = 0.0f;
+        }
+        for (int i = 0; i < kReverbAllpasses; ++i)
+        {
+            memset(reverb_->allpass[side][i], 0, sizeof(float) * static_cast<size_t>(allpassLength_[side][i]));
+            allpassIndex_[side][i] = 0;
+        }
+    }
 }
 
 void Processor::Configure(const Settings& settings, double sampleRate, unsigned channels)
@@ -276,7 +363,12 @@ void Processor::Configure(const Settings& settings, double sampleRate, unsigned 
 
     const bool supported = channels >= 1 && channels <= static_cast<unsigned>(kMaxChannels);
     const double gain = DbToLinear(settings.preampDb) * settings.volume;
-    const bool bypassed = !settings.enabled || !supported || (bandCount == 0 && gain == 1.0);
+    // エフェクトは 2 チャンネルのときだけ。
+    const bool effects = settings.enabled && channels == 2 && sampleRate > 0.0;
+    const double width = effects ? settings.width : 0.0;
+    const double reverb = (effects && reverb_ != nullptr) ? settings.reverb : 0.0;
+    const bool anyEffect = width > 0.0 || reverb > 0.0;
+    const bool bypassed = !settings.enabled || !supported || (bandCount == 0 && gain == 1.0 && !anyEffect);
 
     // 形が変わったときだけ状態を消す。同じ形なら引き継ぐ。
     if (bypassed || bandCount != bandCount_ || channels != channels_ || bypassed_)
@@ -293,6 +385,45 @@ void Processor::Configure(const Settings& settings, double sampleRate, unsigned 
     if (bypassed || bypassed_)
         currentGain_ = targetGain_;
     gainStep_ = (sampleRate > 0.0) ? 1.0 - exp(-1.0 / (kGainSmoothingSeconds * sampleRate)) : 1.0;
+
+    // エフェクトの強さも、音量と同じように動かす。
+    const bool fresh = bypassed || bypassed_ || channels != channels_;
+    if (fresh)
+    {
+        currentWidth_ = width;
+        effectAmount_ = 1.0;
+    }
+    targetWidth_ = width;
+    effectRelease_ = (sampleRate > 0.0) ? 1.0 - exp(-1.0 / (kEffectReleaseSeconds * sampleRate)) : 1.0;
+
+    // リバーブは、止まっていたところから始めるときに、遅れの長さを決めて、覚えている音を消す。
+    const bool reverbWasRunning = !fresh && (targetReverb_ > 0.0 || currentReverb_ > 0.0);
+    if (reverb > 0.0 && !reverbWasRunning)
+    {
+        for (int side = 0; side < 2; ++side)
+        {
+            const double spread = side * kReverbSpreadMs;
+            for (int i = 0; i < kReverbCombs; ++i)
+            {
+                int length = static_cast<int>((kCombMs[i] + spread) * sampleRate / 1000.0);
+                combLength_[side][i] = length < 1 ? 1 : (length > kMaxCombLength ? kMaxCombLength : length);
+            }
+            for (int i = 0; i < kReverbAllpasses; ++i)
+            {
+                int length = static_cast<int>((kAllpassMs[i] + spread) * sampleRate / 1000.0);
+                allpassLength_[side][i] = length < 1 ? 1 : (length > kMaxAllpassLength ? kMaxAllpassLength : length);
+            }
+        }
+        ClearReverb();
+        reverbDamp_ = exp(-2.0 * kPi * kReverbDampHz / sampleRate);
+        if (fresh)
+            currentReverb_ = reverb;
+    }
+    else if (fresh)
+    {
+        currentReverb_ = reverb;
+    }
+    targetReverb_ = reverb;
 
     bypassed_ = bypassed;
     channels_ = channels;
@@ -326,6 +457,19 @@ void Processor::Process(const float* input, float* output, unsigned frames)
     bool anyLimited = false;
     for (int band = 0; band < bandCount; ++band)
         anyLimited = anyLimited || limited_[band];
+
+    // エフェクト。強さが全部 0 で、動いている途中でもなければ、通らない。
+    const double targetWidth = targetWidth_;
+    const double targetReverb = targetReverb_;
+    double width = currentWidth_;
+    double reverbLevel = currentReverb_;
+    double effectAmount = effectAmount_;
+    const bool reverbOn = reverb_ != nullptr && (targetReverb > 0.0 || reverbLevel > 0.0);
+    const bool anyEffect = channels == 2 && (targetWidth > 0.0 || width > 0.0 || reverbOn);
+    const double effectRelease = effectRelease_;
+    const float damp = static_cast<float>(reverbDamp_);
+    const float feedback = static_cast<float>(kReverbFeedback);
+    const float allpassGain = static_cast<float>(kReverbAllpassGain);
 
     for (unsigned frame = 0; frame < frames; ++frame)
     {
@@ -392,11 +536,91 @@ void Processor::Process(const float* input, float* output, unsigned frames)
                 samples[channel] += amount * added[channel];
         }
 
+        // 3. エフェクト（2 チャンネルのときだけ）。
+        if (anyEffect)
+        {
+            width += (targetWidth - width) * gainStep;
+            reverbLevel += (targetReverb - reverbLevel) * gainStep;
+
+            // 左右の和と差に分ける。広がりは差を強め、和を少し下げる。
+            // リバーブに入れるのは、広がりで下げる前の和。
+            const double sum2 = 0.5 * (samples[0] + samples[1]);
+            const double mid = sum2 * (1.0 - kWidthMidCut * width);
+            const double side = 0.5 * (samples[0] - samples[1]) * (1.0 + kWidthSideBoost * width);
+            double effected[2] = {mid + side, mid - side};
+
+            if (reverbOn)
+            {
+                const float in = static_cast<float>(sum2);
+                for (int s = 0; s < 2; ++s)
+                {
+                    // 櫛形のフィルタを並べてかける。戻す音は、高い音を落としてから戻す。
+                    float sum = 0.0f;
+                    for (int i = 0; i < kReverbCombs; ++i)
+                    {
+                        float* buffer = reverb_->comb[s][i];
+                        int& index = combIndex_[s][i];
+                        const float delayed = buffer[index];
+                        float filtered = delayed * (1.0f - damp) + combFilter_[s][i] * damp;
+                        // 無音が続いたときの、ごく小さい値（非正規化数）は 0 に落とす。
+                        if (filtered < 1e-20f && filtered > -1e-20f)
+                            filtered = 0.0f;
+                        combFilter_[s][i] = filtered;
+                        float stored = in + filtered * feedback;
+                        if (stored < 1e-20f && stored > -1e-20f)
+                            stored = 0.0f;
+                        buffer[index] = stored;
+                        if (++index >= combLength_[s][i])
+                            index = 0;
+                        sum += delayed;
+                    }
+                    // 全域通過のフィルタを直列にかける。
+                    for (int i = 0; i < kReverbAllpasses; ++i)
+                    {
+                        float* buffer = reverb_->allpass[s][i];
+                        int& index = allpassIndex_[s][i];
+                        const float delayed = buffer[index];
+                        float stored = sum + delayed * allpassGain;
+                        if (stored < 1e-20f && stored > -1e-20f)
+                            stored = 0.0f;
+                        buffer[index] = stored;
+                        if (++index >= allpassLength_[s][i])
+                            index = 0;
+                        sum = delayed - sum;
+                    }
+                    effected[s] += reverbLevel * kReverbWetGain * static_cast<double>(sum);
+                }
+            }
+
+            // 出力 = エフェクトの前 + 割合 x (エフェクトの後 - 前)。どちらのチャンネルも上限を超えない、
+            // いちばん大きい割合を求める。
+            double allowed = 1.0;
+            for (int s = 0; s < 2; ++s)
+            {
+                const double change = effected[s] - samples[s];
+                const double out = samples[s] + allowed * change;
+                if (out > kCeiling)
+                    allowed = (change > 0.0 && samples[s] < kCeiling) ? (kCeiling - samples[s]) / change : 0.0;
+                else if (out < -kCeiling)
+                    allowed = (change < 0.0 && samples[s] > -kCeiling) ? (-kCeiling - samples[s]) / change : 0.0;
+            }
+            effectAmount += (1.0 - effectAmount) * effectRelease;
+            if (effectAmount > allowed)
+                effectAmount = allowed;
+            for (int s = 0; s < 2; ++s)
+                samples[s] += effectAmount * (effected[s] - samples[s]);
+        }
+
         for (unsigned channel = 0; channel < channels; ++channel)
             output[frame * channels + channel] = static_cast<float>(samples[channel]);
     }
 
     boostAmount_ = anyLimited ? amount : 1.0;
+    effectAmount_ = anyEffect ? effectAmount : 1.0;
+    currentWidth_ = (fabs(targetWidth - width) < 1e-9) ? targetWidth : width;
+    // リバーブは、聞こえない大きさ（-80 dB）まで来たら目標に合わせる。0 に戻したあと、早く止まるように
+    // （止まれば、次にかけるときに、覚えている音を消してから始める）。
+    currentReverb_ = (fabs(targetReverb - reverbLevel) < 1e-4) ? targetReverb : reverbLevel;
 
     // 目標にほぼ着いたら、ぴったり合わせる（いつまでも端数を追いかけない）。
     if (fabs(targetGain - gain) < 1e-9)

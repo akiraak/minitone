@@ -21,7 +21,7 @@ const SWEEP_DEGREES = 270;
 // ツマミを端から端まで回すのに要る、マウスの横の移動量（px）。
 const DRAG_PIXELS = 220;
 
-let state = { enabled: false, treble: 0, mid: 0, bass: 0, volume: 100 };
+let state = { enabled: false, treble: 0, mid: 0, bass: 0, volume: 100, width: 0, reverb: 0 };
 // いまの出力デバイスの状態（Rust 側の DeviceStatus）。
 let device = null;
 let attaching = false;
@@ -429,6 +429,61 @@ function setupKnob({ key, min, max, step, reset, detent, format, origin, segment
   knobs[key] = { render, reset: () => change(reset) };
 }
 
+// 段階で選ぶエフェクトを 1 つ用意する。OFF と 1〜levels のキーを並べ、押したキーの段にする。
+// ホイールと矢印キーで 1 段ずつ動く。RESET で OFF に戻る（knobs に入れておく）。
+function setupKeys(key, levels) {
+  const group = document.getElementById(key);
+  const buttons = [];
+
+  const render = () => {
+    buttons.forEach((button, level) => {
+      const current = level === state[key];
+      button.setAttribute("aria-checked", String(current));
+      button.tabIndex = current ? 0 : -1; // Tab で入るのは、いまの段のキーだけ
+    });
+  };
+
+  const change = (level) => {
+    const next = Math.min(levels, Math.max(0, level));
+    if (next === state[key]) return;
+    state[key] = next;
+    render();
+    scheduleSave();
+  };
+
+  for (let level = 0; level <= levels; level++) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "key";
+    button.setAttribute("role", "radio");
+    button.textContent = level === 0 ? "OFF" : String(level);
+    button.addEventListener("click", () => change(level));
+    group.appendChild(button);
+    buttons.push(button);
+  }
+
+  group.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      change(state[key] + (event.deltaY < 0 ? 1 : -1));
+    },
+    { passive: false }
+  );
+
+  group.addEventListener("keydown", (event) => {
+    const moves = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 };
+    if (event.key in moves) change(state[key] + moves[event.key]);
+    else if (event.key === "Home") change(0);
+    else if (event.key === "End") change(levels);
+    else return;
+    event.preventDefault();
+    buttons[state[key]].focus();
+  });
+
+  knobs[key] = { render, reset: () => change(0) };
+}
+
 function render() {
   document.body.classList.toggle("on", state.enabled);
   powerButton.setAttribute("aria-pressed", String(state.enabled));
@@ -496,6 +551,9 @@ async function load() {
     segments: 30,
     hotFrom: 100,
   });
+  // エフェクト（下の段の、押して選ぶキー）。段 0 が「かかっていない」。
+  setupKeys("width", payload.widthLevels);
+  setupKeys("reverb", payload.reverbLevels);
 
   device = payload.device;
   render();
@@ -551,7 +609,7 @@ powerButton.addEventListener("click", () => {
   scheduleSave();
 });
 
-// ツマミを全部まんなか（0 dB、100%）に戻す。電源の入り切りは変えない。
+// ツマミを全部まんなか（0 dB、100%）に戻し、エフェクトを全部切る（OFF）。電源の入り切りは変えない。
 resetButton.addEventListener("click", () => {
   Object.values(knobs).forEach((knob) => knob.reset());
 });

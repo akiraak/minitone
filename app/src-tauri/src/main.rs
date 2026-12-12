@@ -26,6 +26,9 @@ struct StatePayload {
     settings_path: String,
     max_tone_db: f64,
     max_volume_percent: f64,
+    /// WIDTH と REVERB の、OFF を除いた段の数。
+    width_levels: usize,
+    reverb_levels: usize,
 }
 
 /// 設定のフォルダ。APO の登録のときに作られ、一般のユーザーが書ける。
@@ -68,6 +71,8 @@ fn get_state() -> StatePayload {
         settings_path: settings_path().to_string_lossy().into_owned(),
         max_tone_db: settings::MAX_TONE_DB,
         max_volume_percent: settings::MAX_VOLUME_PERCENT,
+        width_levels: settings::WIDTH_LEVELS.len() - 1,
+        reverb_levels: settings::REVERB_LEVELS.len() - 1,
     }
 }
 
