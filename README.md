@@ -1,8 +1,8 @@
 # MiniTone
 
-Bass, Mid, Treble and Volume knobs for everything that plays on Windows 11. The tone control applies to all audio — browsers, games, music players — not to one app.
+Bass, Mid, Treble and Volume knobs, plus stereo width and reverb, for everything that plays on Windows 11. They apply to all audio — browsers, games, music players — not to one app.
 
-![The MiniTone window: a power button and tone and volume knobs](docs/images/minitone.png)
+![The MiniTone window: a power button, tone and volume knobs, and keys for the width and reverb effects](docs/images/minitone.png)
 
 ![The MiniTone window in the LED bar view](docs/images/minitone-bars.png)
 
@@ -14,7 +14,7 @@ MiniTone installs its own Audio Processing Object (APO) into the Windows audio e
 
 Work in progress. It has only been run on the author's PCs (Windows 11 25H2 on x64, and Windows 11 on Arm).
 
-- What it does: Bass, Mid and Treble by ±20 dB, Volume from 0 to 150%. One button returns to the original sound. It stays in the system tray.
+- What it does: Bass, Mid and Treble by ±20 dB, Volume from 0 to 150%, and two effects: stereo width (three levels) and reverb (two levels). One button returns to the original sound. It stays in the system tray.
 - The installer is on the [Releases](https://github.com/akiraak/minitone/releases) page.
 - See [Not verified](#not-verified) for what has not been tested.
 
@@ -50,6 +50,8 @@ limit=1
 lowshelf=150,6.0,0.707
 band=2000,2.0,0.7
 highshelf=5000,-3.0,0.707
+width=0.67
+reverb=0.25
 ```
 
 | Line | Meaning |
@@ -61,6 +63,8 @@ highshelf=5000,-3.0,0.707
 | `lowshelf` | Bass. Frequency (Hz), gain (dB), Q. Raises or lowers everything below the frequency |
 | `highshelf` | Treble. Raises or lowers everything above the frequency |
 | `band` | Mid. Raises or lowers only the area around a center frequency. The app writes one at 2 kHz; more work if you write them by hand |
+| `width` | Stereo width, 0 to 1. 0 is off. The app writes 0.33, 0.67 or 1 for levels 1 to 3 |
+| `reverb` | Reverb, 0 to 1. 0 is off. The app writes 0.25 or 0.5 for levels 1 and 2 |
 
 If the file is missing or broken, audio passes through unchanged.
 
@@ -88,7 +92,8 @@ Then start MiniTone from the Start menu. Press the power button on the left to t
 - Bars: click a position on a bar to set that value, or drag along it. The mouse wheel and the arrow keys work too.
 - Mid is centered at 2 kHz, the range that makes voices easier to hear. The panel labels it "MID (VOICE)".
 - Curve: drag the Bass, Mid and Treble points up or down. The line shows the filters that are applied, and the LED columns behind it follow the line. Volume stays a knob. The mouse wheel and the arrow keys work too.
-- Double-click a knob, a bar or a point to return it to the center (0 dB, 100%). The RESET button under the power button returns all four knobs to the center.
+- Effects: the keys under the knobs choose the level of WIDTH (OFF, 1 to 3) and REVERB (OFF, 1 or 2). Press a key, or use the mouse wheel or the arrow keys on the row. WIDTH makes the difference between left and right stronger; REVERB adds the sound of a room.
+- Double-click a knob, a bar or a point to return it to the center (0 dB, 100%). The RESET button under the power button returns all four knobs to the center and turns both effects off.
 - The close button keeps the app in the system tray. To quit, right-click the tray icon and choose "Quit".
 - MiniTone does not start with Windows. The APO keeps applying your settings while the app is not running; start the app only when you want to change them.
 
@@ -142,6 +147,8 @@ powershell -ExecutionPolicy Bypass -File .\uninstall-apo.ps1
 - **Some audio is not affected.** Apps that play in exclusive mode, through ASIO, or in RAW mode bypass the APO.
 - **In loud passages, the Bass, Mid and Treble boost is reduced.** A full boost would push the signal past digital full scale, the Windows limiter would kick in, and the overall volume would waver. To prevent this, the APO automatically reduces the boost of the boosted band so that the output stays below full scale. The overall volume does not change, and quiet passages get the full boost.
 - **Volume above 100% can make the sound waver or distort** on loud material, because it exceeds full scale.
+- **The effects work on stereo (2-channel) output only.** On a 5.1 or 7.1 device, only the tone and the volume are applied. WIDTH does nothing to sound that is the same on the left and the right (mono speech, for example), and it lowers sound in the center a little (about 3 dB at level 3) to make room for the sides.
+- **In loud passages, the effects are reduced** for the same reason as the tone boost: the output is kept below full scale.
 - The settings are shared by all output devices. Speakers and headphones cannot have separate settings.
 - If a driver registers its APO in the old format (one APO per stage) and that stage is already taken, MiniTone does not attach to that device.
 
