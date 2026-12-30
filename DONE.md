@@ -79,3 +79,7 @@
   - 重複起動の防止、Arm64 のインストーラ、版の入ったファイル名
   - GitHub Actions の下書きに x64 と Arm64 のインストーラが付き、SHA-256 が合うことを確かめた。ユーザーの「公開して」の指示で公開した
   - 公開の時点で、spark は 0.2.2 のままだった。0.2.2 からの上書きインストールの確認は `TODO.md` に残した
+- [x] 特定の Chrome のタブだけの音量を調整できるかを調べる（2026-12-30） [plan（MiniGain に移した）](https://github.com/akiraak/minigain/blob/main/docs/plans/chrome-tab-volume.md)
+  - 発端: Twitch の音が小さいので、100% を超えて上げたい（ユーザー）
+  - MiniTone だけではできない。Chrome は全部のタブの音を 1 つにまとめて Windows に渡すため。Chrome の拡張機能を作ればできる（Twitch の配信の音を 2 倍にできることを測って確かめた）
+  - ユーザーが、MiniTone には入れず、別のプロジェクト MiniGain（`akiraak/minigain`。はじめの名前は TabGain）にすると決めた。試作と実装はそちらで行う
